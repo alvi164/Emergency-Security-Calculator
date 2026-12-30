@@ -149,8 +149,11 @@ More of his work is available at:
 gradle testDebugUnitTest lintDebug assembleDebug
 ```
 
-CI (`.github/workflows/android.yml`) runs the same tasks on every push to
-`master` and every pull request. Release builds enable R8 minification and
+CI should run the same tasks on every push to `master` and every pull
+request (a ready-made GitHub Actions workflow is included in the pull request
+that introduced this section; it needs to be added as
+`.github/workflows/android.yml` by someone with workflow permissions).
+Release builds enable R8 minification and
 resource shrinking; signing requires your own keystore via the
 `KEYSTORE_PATH` / `STORE_PASSWORD` / `KEY_PASSWORD` environment variables —
 never commit a keystore.
