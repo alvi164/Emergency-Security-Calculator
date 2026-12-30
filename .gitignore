@@ -1,18 +1,28 @@
+# Android / Gradle
 *.iml
 .gradle
 .kotlin
 /local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
+local.properties
 /build
+/app/build
 /captures
 .externalNativeBuild
 .cxx
-local.properties
+*.apk
+*.aab
+*.ap_
+
+# Android Studio / IntelliJ (the whole .idea directory is machine-local;
+# already-tracked .idea files should be removed from the repo separately)
+.idea/
+*.iws
+
+# Secrets and signing material — never commit these
 .env
-debug.keystore
+*.jks
+*.keystore
+keystore.properties
+
+# OS
+.DS_Store

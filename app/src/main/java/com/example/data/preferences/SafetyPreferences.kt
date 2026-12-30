@@ -9,8 +9,11 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.models.FakeScreenMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 val Context.safetyDataStore: DataStore<Preferences> by preferencesDataStore(name = "emergency_safety_prefs")
@@ -26,7 +29,11 @@ class SafetyPreferences(private val context: Context) {
         private val KEY_DISCLAIMER_ACCEPTED = booleanPreferencesKey("disclaimer_accepted")
         private val KEY_HIGH_RES_VIDEO = booleanPreferencesKey("high_res_video")
         private val KEY_HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback_enabled")
-        private val KEY_CALCULATOR_PIN = stringPreferencesKey("calculator_pin")
+        // Legacy plaintext PIN (pre-hashing installs). Read once for
+        // migration in verifyCalculatorPin(), then removed. Never written.
+        private val KEY_CALCULATOR_PIN_LEGACY = stringPreferencesKey("calculator_pin")
+        private val KEY_CALCULATOR_PIN_HASH = stringPreferencesKey("calculator_pin_hash")
+        private val KEY_PIN_MUST_CHANGE = booleanPreferencesKey("calculator_pin_must_change")
     }
 
     val shakeThresholdFlow: Flow<Float> = context.safetyDataStore.data.map { prefs ->
@@ -66,8 +73,19 @@ class SafetyPreferences(private val context: Context) {
         prefs[KEY_HAPTIC_FEEDBACK] ?: true
     }
 
-    val calculatorPinFlow: Flow<String> = context.safetyDataStore.data.map { prefs ->
-        prefs[KEY_CALCULATOR_PIN] ?: "1234"
+    /**
+     * True while the well-known default PIN is (or may still be) in effect:
+     * a fresh install, a legacy plaintext PIN equal to the default, or a
+     * stored hash that was created from the default. The UI must prompt the
+     * user to change it; there is intentionally no flow exposing the PIN
+     * itself any more.
+     */
+    val pinMustChangeFlow: Flow<Boolean> = context.safetyDataStore.data.map { prefs ->
+        prefs[KEY_PIN_MUST_CHANGE] ?: run {
+            val legacy = prefs[KEY_CALCULATOR_PIN_LEGACY]
+            prefs[KEY_CALCULATOR_PIN_HASH] == null &&
+                (legacy == null || PinHasher.isDefaultPin(legacy))
+        }
     }
 
     suspend fun setShakeThreshold(threshold: Float) {
@@ -118,9 +136,35 @@ class SafetyPreferences(private val context: Context) {
         }
     }
 
+    /** Stores only a salted PBKDF2 hash of [pin]; removes any legacy plaintext. */
     suspend fun setCalculatorPin(pin: String) {
+        val hashed = withContext(Dispatchers.Default) { PinHasher.hash(pin) }
         context.safetyDataStore.edit { prefs ->
-            prefs[KEY_CALCULATOR_PIN] = pin
+            prefs[KEY_CALCULATOR_PIN_HASH] = hashed
+            prefs.remove(KEY_CALCULATOR_PIN_LEGACY)
+            prefs[KEY_PIN_MUST_CHANGE] = PinHasher.isDefaultPin(pin)
         }
+    }
+
+    /**
+     * Verifies [candidate] against the stored hash.
+     *
+     * Migration: installs from before PIN hashing hold the PIN in plaintext
+     * (or nothing, meaning the default). If the candidate matches that legacy
+     * value it is immediately re-hashed, the plaintext is removed, and the
+     * must-change flag is set when the PIN is still the default.
+     */
+    suspend fun verifyCalculatorPin(candidate: String): Boolean {
+        val prefs = context.safetyDataStore.data.first()
+        val storedHash = prefs[KEY_CALCULATOR_PIN_HASH]
+        if (storedHash != null) {
+            return withContext(Dispatchers.Default) {
+                PinHasher.verify(candidate, storedHash)
+            }
+        }
+        val legacyPin = prefs[KEY_CALCULATOR_PIN_LEGACY] ?: PinHasher.DEFAULT_PIN
+        if (candidate != legacyPin) return false
+        setCalculatorPin(candidate)
+        return true
     }
 }

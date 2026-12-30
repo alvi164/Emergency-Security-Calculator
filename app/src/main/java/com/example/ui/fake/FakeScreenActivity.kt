@@ -54,7 +54,6 @@ class FakeScreenActivity : ComponentActivity() {
             EmergencyRecorderTheme {
                 val isRecording by EmergencyRecorderService.isRecording.collectAsState()
                 val currentMode by preferences.fakeScreenModeFlow.collectAsState(initial = defaultMode)
-                val calculatorPin by preferences.calculatorPinFlow.collectAsState(initial = "1234")
 
                 if (currentMode == FakeScreenMode.BLACK_SCREEN) {
                     FakeBlackScreen(
@@ -73,7 +72,7 @@ class FakeScreenActivity : ComponentActivity() {
                 } else {
                     FakeCalculatorScreen(
                         isRecording = isRecording,
-                        calculatorPin = calculatorPin,
+                        onVerifyPin = { candidate -> preferences.verifyCalculatorPin(candidate) },
                         onStopRecording = {
                             EmergencyRecorderService.stopRecording(this@FakeScreenActivity)
                         },

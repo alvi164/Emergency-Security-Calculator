@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// Deny-by-default. Evidence videos live at users/{uid}/{timestamp}/back.mp4
+// and front.mp4 and are readable/writable only by the signed-in owner.
+// Cloud upload stays disabled in the app until Firebase Authentication
+// sign-in is wired up (see README, "Firebase setup").
+//
+// Deploy with: firebase deploy --only storage
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/{allPaths=**} {
+      allow read, delete: if isOwner(uid);
+      // Cap uploads at 500 MB and only accept video files.
+      allow create, update: if isOwner(uid)
+        && request.resource.size < 500 * 1024 * 1024
+        && request.resource.contentType.matches('video/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

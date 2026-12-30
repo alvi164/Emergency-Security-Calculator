@@ -10,10 +10,20 @@ plugins {
 }
 
 android {
+  // TODO(namespace): "com.example" is a placeholder. Renaming the namespace
+  // (and the matching source packages) is safe for installed users, but it is
+  // a large mechanical change; do it in its own PR, not mixed with behaviour
+  // changes.
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    // NOTE: changing applicationId makes Android treat the build as a
+    // different app: existing installs would not upgrade and their local
+    // evidence/preferences would be stranded in the old app. Only change it
+    // together with a deliberate migration/reinstall plan. The FileProvider
+    // authority in AndroidManifest.xml is derived from this id and must be
+    // updated in the same change.
     applicationId = "com.aistudio.emergencyrecorder.svzk"
     minSdk = 31
     targetSdk = 36
@@ -36,7 +46,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
@@ -100,9 +111,13 @@ dependencies {
   implementation(libs.firebase.storage)
   implementation(libs.androidx.work.runtime.ktx)
 
-  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
-  // Sign-In via Credential Manager:
-  // implementation(libs.firebase.auth)
+  // Firebase Auth is required by the deny-by-default security rules
+  // (firestore.rules / storage.rules): cloud upload is gated on a signed-in
+  // user in EvidenceRepository. Sign-in UI is not wired up yet, so uploads
+  // currently fail with an explanatory message and evidence stays local.
+  implementation(libs.firebase.auth)
+  // Uncomment the following three together to add Google Sign-In via
+  // Credential Manager:
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)

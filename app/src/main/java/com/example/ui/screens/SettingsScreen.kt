@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.models.FakeScreenMode
+import com.example.data.preferences.PinHasher
 import com.example.ui.theme.CrimsonPrimary
 import java.util.UUID
 
@@ -62,7 +63,7 @@ fun SettingsScreen(
     recordAudio: Boolean,
     userId: String,
     hapticFeedback: Boolean,
-    calculatorPin: String,
+    pinMustChange: Boolean,
     onUpdateShakeThreshold: (Float) -> Unit,
     onUpdateFakeScreenMode: (FakeScreenMode) -> Unit,
     onUpdateAutoUpload: (Boolean) -> Unit,
@@ -77,7 +78,9 @@ fun SettingsScreen(
     var tempUid by remember { mutableStateOf(userId) }
 
     var isEditingPin by remember { mutableStateOf(false) }
-    var tempPin by remember { mutableStateOf(calculatorPin) }
+    // The current PIN is stored only as a hash and cannot be shown or prefilled.
+    var tempPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -429,11 +432,28 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (pinMustChange) {
+                    Text(
+                        text = "⚠️ The default PIN is still in use. Anyone who knows it can open " +
+                            "the dashboard. Change it now.",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
                 if (isEditingPin) {
                     OutlinedTextField(
                         value = tempPin,
-                        onValueChange = { if (it.length <= 8) tempPin = it },
-                        label = { Text("New PIN") },
+                        onValueChange = {
+                            if (it.length <= 8 && it.all { c -> c.isDigit() }) {
+                                tempPin = it
+                                pinError = null
+                            }
+                        },
+                        label = { Text("New PIN (4-8 digits)") },
+                        isError = pinError != null,
+                        supportingText = { pinError?.let { Text(it) } },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -446,9 +466,17 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         OutlinedButton(onClick = {
-                            if (tempPin.isNotEmpty()) {
-                                onUpdateCalculatorPin(tempPin)
-                                isEditingPin = false
+                            when {
+                                tempPin.length < 4 ->
+                                    pinError = "PIN must be at least 4 digits."
+                                PinHasher.isDefaultPin(tempPin) ->
+                                    pinError = "That is the public default PIN. Choose another."
+                                else -> {
+                                    onUpdateCalculatorPin(tempPin)
+                                    tempPin = ""
+                                    pinError = null
+                                    isEditingPin = false
+                                }
                             }
                         }) {
                             Text("Save")
@@ -461,14 +489,19 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = calculatorPin,
+                            text = if (pinMustChange) "Default PIN in use" else "•••• (custom PIN set)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (pinMustChange) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
                         )
                         IconButton(onClick = {
                             isEditingPin = true
-                            tempPin = calculatorPin
+                            tempPin = ""
+                            pinError = null
                         }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Change PIN", modifier = Modifier.size(18.dp))
                         }

@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Deny-by-default. Evidence metadata lives at users/{uid}/evidence/{sessionId}
+// and is readable/writable only by the signed-in owner. The app's local
+// "user_xxxxxxxx" id is NOT a Firebase Auth uid: cloud upload stays disabled
+// in the app until Firebase Authentication sign-in is wired up and the
+// session uid is the Auth uid (see README, "Firebase setup").
+//
+// Deploy with: firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/evidence/{sessionId} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        // The document must claim the same owner as its path.
+        && request.resource.data.uid == uid;
+    }
+
+    // Everything else (including the legacy top-level "evidence" collection
+    // written by older builds) is denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
