@@ -135,7 +135,7 @@ fun MainAppScreen(
     val recordAudio by preferences.recordAudioFlow.collectAsState(initial = true)
     val userId by preferences.userIdFlow.collectAsState(initial = "user_default")
     val hapticFeedback by preferences.hapticFeedbackFlow.collectAsState(initial = true)
-    val calculatorPin by preferences.calculatorPinFlow.collectAsState(initial = "1234")
+    val pinMustChange by preferences.pinMustChangeFlow.collectAsState(initial = false)
     val disclaimerAccepted by preferences.disclaimerAcceptedFlow.collectAsState(initial = true)
 
     // Evidence Sessions State
@@ -319,7 +319,7 @@ fun MainAppScreen(
                     recordAudio = recordAudio,
                     userId = userId,
                     hapticFeedback = hapticFeedback,
-                    calculatorPin = calculatorPin,
+                    pinMustChange = pinMustChange,
                     onUpdateShakeThreshold = {
                         coroutineScope.launch { preferences.setShakeThreshold(it) }
                     },

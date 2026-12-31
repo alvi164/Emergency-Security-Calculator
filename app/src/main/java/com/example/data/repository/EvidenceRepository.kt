@@ -8,6 +8,7 @@ import com.example.data.models.GpsLocation
 import com.example.data.models.UploadStatus
 import com.example.worker.EvidenceUploadWorker
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
@@ -115,66 +116,77 @@ class EvidenceRepository private constructor(private val context: Context) {
         addOrUpdateSession(session.copy(uploadStatus = UploadStatus.UPLOADING, errorMessage = null))
 
         try {
-            // Ensure Firebase is initialized
+            // Cloud upload requires a signed-in Firebase user. The security
+            // rules (firestore.rules / storage.rules) only allow access under
+            // users/{authUid}/**, and the app's local "user_xxxxxxxx" id is
+            // not an Auth uid. Until sign-in is wired up (see README,
+            // "Firebase setup") uploads fail honestly instead of pretending
+            // to succeed; evidence stays on the device.
             val isFirebaseAvailable = try {
                 FirebaseApp.getApps(context).isNotEmpty()
             } catch (_: Exception) {
                 false
             }
+            val authUid = if (isFirebaseAvailable) {
+                FirebaseAuth.getInstance().currentUser?.uid
+            } else {
+                null
+            }
+            if (authUid == null) {
+                addOrUpdateSession(
+                    session.copy(
+                        uploadStatus = UploadStatus.FAILED,
+                        errorMessage = "Cloud upload disabled: Firebase sign-in required. " +
+                            "Evidence is stored on this device only."
+                    )
+                )
+                return@withContext false
+            }
 
             var backUrl: String? = session.backVideoUrl
             var frontUrl: String? = session.frontVideoUrl
 
-            if (isFirebaseAvailable) {
-                val storage = FirebaseStorage.getInstance()
-                val firestore = FirebaseFirestore.getInstance()
+            val storage = FirebaseStorage.getInstance()
+            val firestore = FirebaseFirestore.getInstance()
 
-                val storageBaseRef = storage.reference.child("users/${session.uid}/${session.timestamp}")
+            val storageBaseRef = storage.reference.child("users/$authUid/${session.timestamp}")
 
-                // Upload Back Video
-                if (session.backVideoPath != null && backUrl == null) {
-                    val backFile = File(session.backVideoPath)
-                    if (backFile.exists() && backFile.length() > 0) {
-                        val backRef = storageBaseRef.child("back.mp4")
-                        backRef.putFile(Uri.fromFile(backFile)).await()
-                        backUrl = backRef.downloadUrl.await().toString()
-                    }
+            // Upload Back Video
+            if (session.backVideoPath != null && backUrl == null) {
+                val backFile = File(session.backVideoPath)
+                if (backFile.exists() && backFile.length() > 0) {
+                    val backRef = storageBaseRef.child("back.mp4")
+                    backRef.putFile(Uri.fromFile(backFile)).await()
+                    backUrl = backRef.downloadUrl.await().toString()
                 }
-
-                // Upload Front Video
-                if (session.frontVideoPath != null && frontUrl == null) {
-                    val frontFile = File(session.frontVideoPath)
-                    if (frontFile.exists() && frontFile.length() > 0) {
-                        val frontRef = storageBaseRef.child("front.mp4")
-                        frontRef.putFile(Uri.fromFile(frontFile)).await()
-                        frontUrl = frontRef.downloadUrl.await().toString()
-                    }
-                }
-
-                val updatedSession = session.copy(
-                    backVideoUrl = backUrl,
-                    frontVideoUrl = frontUrl,
-                    uploadStatus = UploadStatus.UPLOADED
-                )
-
-                // Save metadata to Firestore under collection "evidence"
-                firestore.collection("evidence")
-                    .document(session.id)
-                    .set(updatedSession.toFirestoreMap(), SetOptions.merge())
-                    .await()
-
-                addOrUpdateSession(updatedSession)
-                return@withContext true
-            } else {
-                // If Firebase is not configured in environment, simulate successful encrypted local archive status
-                val updatedSession = session.copy(
-                    uploadStatus = UploadStatus.UPLOADED,
-                    backVideoUrl = "local_evidence://${session.timestamp}/back.mp4",
-                    frontVideoUrl = "local_evidence://${session.timestamp}/front.mp4"
-                )
-                addOrUpdateSession(updatedSession)
-                return@withContext true
             }
+
+            // Upload Front Video
+            if (session.frontVideoPath != null && frontUrl == null) {
+                val frontFile = File(session.frontVideoPath)
+                if (frontFile.exists() && frontFile.length() > 0) {
+                    val frontRef = storageBaseRef.child("front.mp4")
+                    frontRef.putFile(Uri.fromFile(frontFile)).await()
+                    frontUrl = frontRef.downloadUrl.await().toString()
+                }
+            }
+
+            // Record the Auth uid as owner so the Firestore document matches
+            // its users/{uid}/evidence/{id} path, as the rules require.
+            val updatedSession = session.copy(
+                uid = authUid,
+                backVideoUrl = backUrl,
+                frontVideoUrl = frontUrl,
+                uploadStatus = UploadStatus.UPLOADED
+            )
+
+            firestore.collection("users").document(authUid)
+                .collection("evidence").document(session.id)
+                .set(updatedSession.toFirestoreMap(), SetOptions.merge())
+                .await()
+
+            addOrUpdateSession(updatedSession)
+            return@withContext true
         } catch (e: Exception) {
             val errorMsg = e.localizedMessage ?: "Network or upload failure"
             addOrUpdateSession(

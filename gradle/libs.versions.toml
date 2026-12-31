@@ -10,7 +10,9 @@ lifecycleRuntimeCompose = "2.8.7"
 activityCompose = "1.10.1"
 kotlin = "2.2.10"
 composeBom = "2024.09.00"
-googleDevtoolsKsp = "2.3.5"
+# KSP is not applied (no annotation processors are used); 2.3.5 crashes under
+# AGP 9 built-in Kotlin, so keep this at/above the AGP 9 minimum if re-added.
+googleDevtoolsKsp = "2.3.10"
 navigationCompose = "2.8.9"
 roomRuntime = "2.7.0"
 roomKtx = "2.7.0"

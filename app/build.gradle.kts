@@ -3,17 +3,31 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  alias(libs.plugins.google.devtools.ksp)
+  // No KSP plugin: nothing in the app uses an annotation processor (no Room
+  // @Entity/@Dao/@Database, no Moshi @JsonClass), and KSP 2.3.5 crashes under
+  // AGP 9.1.1 built-in Kotlin in CI with an ApplicationManager.getApplication()
+  // NullPointerException. Re-add KSP (>= 2.3.6, the AGP 9 minimum) only
+  // together with a processor the code actually uses.
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
 
 android {
+  // TODO(namespace): "com.example" is a placeholder. Renaming the namespace
+  // (and the matching source packages) is safe for installed users, but it is
+  // a large mechanical change; do it in its own PR, not mixed with behaviour
+  // changes.
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    // NOTE: changing applicationId makes Android treat the build as a
+    // different app: existing installs would not upgrade and their local
+    // evidence/preferences would be stranded in the old app. Only change it
+    // together with a deliberate migration/reinstall plan. The FileProvider
+    // authority in AndroidManifest.xml is derived from this id and must be
+    // updated in the same change.
     applicationId = "com.aistudio.emergencyrecorder.svzk"
     minSdk = 31
     targetSdk = 36
@@ -36,7 +50,8 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
@@ -91,29 +106,26 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.androidx.navigation.compose)
-  implementation(libs.androidx.room.ktx)
-  implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.storage)
   implementation(libs.androidx.work.runtime.ktx)
 
-  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
-  // Sign-In via Credential Manager:
-  // implementation(libs.firebase.auth)
+  // Firebase Auth is required by the deny-by-default security rules
+  // (firestore.rules / storage.rules): cloud upload is gated on a signed-in
+  // user in EvidenceRepository. Sign-in UI is not wired up yet, so uploads
+  // currently fail with an explanatory message and evidence stays local.
+  implementation(libs.firebase.auth)
+  // Uncomment the following three together to add Google Sign-In via
+  // Credential Manager:
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
-  implementation(libs.logging.interceptor)
-  implementation(libs.moshi.kotlin)
-  implementation(libs.okhttp)
   implementation(libs.play.services.location)
-  implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -130,6 +142,7 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
+  // Room/Moshi/Retrofit/OkHttp were template dependencies with zero usages in
+  // the sources; they (and their KSP processors) are removed above. The
+  // version-catalog entries remain so they can be re-added deliberately.
 }

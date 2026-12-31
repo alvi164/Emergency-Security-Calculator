@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,15 +51,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 
 @Composable
 fun FakeCalculatorScreen(
     isRecording: Boolean,
-    calculatorPin: String = "1234",
+    // Verifies a candidate PIN against its stored hash. The PIN itself is
+    // never passed into (or held by) the UI.
+    onVerifyPin: suspend (String) -> Boolean,
     onStopRecording: () -> Unit,
     onExitToMain: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
     var displayExpression by remember { mutableStateOf("0") }
     var previousValue by remember { mutableStateOf<Double?>(null) }
     var pendingOp by remember { mutableStateOf<String?>(null) }
@@ -124,10 +129,19 @@ fun FakeCalculatorScreen(
         // Emergency Passcode trigger: PIN * 0 =
         if (prev != null && op == "×" && current == 0.0) {
             val prevStr = if (prev % 1.0 == 0.0) prev.toLong().toString() else prev.toString()
-            if (prevStr == calculatorPin) {
-                onExitToMain()
-                return
+            coroutineScope.launch {
+                if (onVerifyPin(prevStr)) {
+                    onExitToMain()
+                } else {
+                    // Not the PIN: behave like an ordinary calculator (x * 0 = 0)
+                    // so a wrong guess reveals nothing.
+                    displayExpression = "0"
+                    previousValue = null
+                    pendingOp = null
+                    isNewNumber = true
+                }
             }
+            return
         }
 
         // Old fallback triggers (optional, keep or remove)
